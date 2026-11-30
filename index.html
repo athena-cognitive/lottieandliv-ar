@@ -690,145 +690,99 @@ function buildPenguinSkateScene(anchor) {
   };
 }
 
-// ---------- Scene 3c: the ice-skating penguins dance (targets 16 & 17, landscape) ----------
-// Flor's design (Nov 30): the SAME moment as the café video — point the phone
-// at the ice-skating card and the two penguins on the ice start skating and
-// dancing, while the kids sing "Merry Christmas" in 4 languages (songPlayer).
-// Same skaters and choreography as Scene 3b, re-fitted to the landscape card.
-function buildIceSkateScene(anchor) {
-  const SK_FRAMES = 15, SLI_FRAMES = 23, LOOP = 12, H = 2 / 3;
-  const SKATE_Y = -0.205, SLIDE_Y = -0.225;
-
-  function makeSkater(h) {
-    const tex = new THREE.TextureLoader().load('./sprite-penguin-skate.png');
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.repeat.set(1 / SK_FRAMES, 1);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * (439 / 448), h), mat);
-    mesh.visible = false;
-    anchor.group.add(mesh);
-    return { tex, mat, mesh, h };
-  }
-  function makeSlider(h) {
-    const tex = new THREE.TextureLoader().load('./sprite-penguin-slide2.png');
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.repeat.set(1 / SLI_FRAMES, 1);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * (794 / 448), h), mat);
-    mesh.visible = false;
-    anchor.group.add(mesh);
-    return { tex, mat, mesh, h };
-  }
-
-  const penguins = [
-    { sk: makeSkater(0.21), sl: makeSlider(0.125), shadow: makeShadow(0.17, 0.05), phase: 0, z: 0.02 },
-    { sk: makeSkater(0.18), sl: makeSlider(0.105), shadow: makeShadow(0.145, 0.045), phase: 0.55, z: 0.015 }
+// ---------- Scene 3c: the ice-skating penguins come alive (targets 16 & 17, landscape) ----------
+// Flor's design (Nov 30, reworked at her word the same night): EXACTLY the
+// cafe-video moment — the card's OWN penguins start skating and dancing on
+// the ice. A plane over the whole card plays the card picture itself,
+// animated (alive-ice.mp4: a seamless forward+reverse loop of the animation
+// Flor approved in the video), so the printed picture wakes up in place,
+// starting the instant the card is found.
+// Music for this card: NO kids singing — a very soft Christmas piano
+// (Silent Night, public domain), synthesized live at a barely-there volume.
+const icePiano = (() => {
+  const NOTE = { E4: 329.63, G4: 392.00, A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, F5: 698.46 };
+  const MELODY = [
+    ['G4',3],['A4',1],['G4',2],['E4',6], ['G4',3],['A4',1],['G4',2],['E4',6],
+    ['D5',6],['D5',2],['B4',4], ['C5',6],['C5',2],['G4',4],
+    ['A4',6],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+    ['A4',6],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+    ['D5',6],['D5',2],['F5',3],['D5',1],['B4',2],['C5',6],['C5',2],['G4',4],
+    ['C5',3],['G4',1],['E4',2],['G4',3],['F5',1],['D5',2],['C5',8],['rest',4],
   ];
-  for (const p of penguins) { p.shadow.visible = false; anchor.group.add(p.shadow); }
-
-  const SNOW = 130;
-  const pos = new Float32Array(SNOW * 3);
-  const speed = new Float32Array(SNOW);
-  for (let i = 0; i < SNOW; i++) {
-    pos[i * 3] = (Math.random() - 0.5) * 1.0;
-    pos[i * 3 + 1] = (Math.random() - 0.5) * H;
-    pos[i * 3 + 2] = 0.01 + Math.random() * 0.05;
-    speed[i] = 0.03 + Math.random() * 0.06;
+  let ctx = null, bus = null, timer = null, on = false;
+  function getBus() {
+    if (bus) return bus;
+    const master = ctx.createGain(); master.gain.value = 0.4;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2100;
+    master.connect(lp); lp.connect(ctx.destination);
+    const delay = ctx.createDelay(1); delay.delayTime.value = 0.27;
+    const fb = ctx.createGain(); fb.gain.value = 0.22;
+    const wet = ctx.createGain(); wet.gain.value = 0.16;
+    master.connect(delay); delay.connect(fb); fb.connect(delay);
+    delay.connect(wet); wet.connect(ctx.destination);
+    bus = master; return bus;
   }
-  const snowGeo = new THREE.BufferGeometry();
-  snowGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
-    map: makeFlakeTexture('rgba(255,255,255,1)', 'rgba(255,255,255,.85)'),
-    size: 0.016, transparent: true, depthWrite: false, opacity: 0.35
-  }));
-  anchor.group.add(snow);
+  function playNote(freq, t, dur) {
+    const out = getBus();
+    const partials = [[1, 0.06, 1.9], [2, 0.016, 0.9], [3, 0.005, 0.45], [4, 0.002, 0.2]];
+    for (const [mult, vol, dec] of partials) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = freq * mult;
+      const d = Math.max(dur * 1.4, dec);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + d + 0.05);
+    }
+  }
+  function schedule() {
+    if (!on) return;
+    const beat = 0.34; let t = ctx.currentTime + 0.06;
+    for (const [n, b] of MELODY) {
+      if (n !== 'rest') playNote(NOTE[n], t, b * beat);
+      t += b * beat;
+    }
+    timer = setTimeout(schedule, (t - ctx.currentTime) * 1000);
+  }
+  return {
+    start() {
+      if (on) { if (ctx) ctx.resume(); return; }
+      try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+      ctx.resume(); on = true; schedule();
+    },
+    stop() { on = false; if (timer) clearTimeout(timer); }
+  };
+})();
 
-  let foundAt = null, pendingStart = false, songOn = false;
-  anchor.onTargetFound = () => { hint.style.display = 'none'; pendingStart = true; };
+function buildIceSkateScene(anchor) {
+  const H = 2 / 3;
+  const video = document.createElement('video');
+  video.src = './alive-ice.mp4';
+  video.loop = true; video.muted = true; video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.preload = 'auto';
+  const tex = new THREE.VideoTexture(video);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, H),
+    new THREE.MeshBasicMaterial({ map: tex })
+  );
+  plane.position.z = 0.002;
+  anchor.group.add(plane);
+
+  anchor.onTargetFound = () => {
+    hint.style.display = 'none';
+    try { video.currentTime = 0; } catch (e) { /* not ready yet */ }
+    const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
+    icePiano.start();
+  };
   anchor.onTargetLost = () => {
     hint.style.display = 'block';
-    foundAt = null;
-    if (songOn) { songPlayer.release(); songOn = false; }
+    video.pause();
+    icePiano.stop();
   };
-
-  function updatePenguin(p, lt) {
-    const sk = p.sk, sl = p.sl, trail = p.phase * 0.15;
-    if (lt < 7.6) {
-      // Skating across the pond, with a spin jump in the middle
-      const x = -0.40 + (lt / 7.6) * 0.62 - trail;
-      let y = SKATE_Y, spin = 0;
-      if (lt > 3.4 && lt < 4.4) {
-        const jp = lt - 3.4;
-        y += Math.sin(Math.PI * jp) * 0.085;
-        spin = jp * Math.PI * 2;
-      }
-      sk.mesh.visible = true; sl.mesh.visible = false;
-      sk.mesh.position.set(x, y + sk.h / 2, p.z);
-      sk.mesh.rotation.set(0, spin, Math.sin(lt * 2.2) * 0.05);
-      sk.tex.offset.x = (Math.floor(lt * 9) % SK_FRAMES) / SK_FRAMES;
-      sk.mat.opacity = Math.min(1, lt / 0.3);
-      p.shadow.visible = true;
-      p.shadow.position.set(x, SKATE_Y + 0.01, 0.005);
-      p.shadow.material.opacity = sk.mat.opacity * 0.9 * (1 - (y - SKATE_Y));
-    } else if (lt < 9.8) {
-      // The big belly slide
-      const q = (lt - 7.6) / 2.2;
-      const x = 0.22 - trail + q * q * 0.20;
-      sk.mesh.visible = false; sl.mesh.visible = true;
-      sl.mesh.position.set(x, SLIDE_Y + sl.h / 2 + Math.sin(lt * 7) * 0.004, p.z);
-      sl.mesh.rotation.set(0, 0, 0);
-      sl.tex.offset.x = (Math.floor(lt * 10) % SLI_FRAMES) / SLI_FRAMES;
-      sl.mat.opacity = 1;
-      p.shadow.visible = true;
-      p.shadow.position.set(x, SLIDE_Y + 0.01, 0.005);
-      p.shadow.material.opacity = 0.9;
-    } else if (lt < 11.0) {
-      // Pop up and celebrate
-      const hp = lt - 9.8;
-      const x = 0.42 - trail;
-      sk.mesh.visible = true; sl.mesh.visible = false;
-      sk.mesh.position.set(x, SKATE_Y + sk.h / 2 + Math.abs(Math.sin(hp * Math.PI * 2)) * 0.03, p.z);
-      sk.mesh.rotation.set(0, 0, Math.sin(lt * 5) * 0.04);
-      sk.tex.offset.x = (Math.floor(lt * 5) % SK_FRAMES) / SK_FRAMES;
-      sk.mat.opacity = 1;
-      p.shadow.visible = true;
-      p.shadow.position.set(x, SKATE_Y + 0.01, 0.005);
-      p.shadow.material.opacity = 0.9;
-    } else {
-      const fade = 1 - (lt - 11.0);
-      sk.mat.opacity = Math.max(0, fade);
-      sk.mesh.visible = fade > 0.01;
-      p.shadow.visible = fade > 0.01;
-      p.shadow.material.opacity = Math.max(0, fade) * 0.9;
-    }
-  }
-
-  return (t, dt) => {
-    const arr = snowGeo.attributes.position.array;
-    for (let i = 0; i < SNOW; i++) {
-      arr[i * 3 + 1] -= speed[i] * dt;
-      arr[i * 3] += Math.sin(t * 1.5 + i) * 0.0006;
-      if (arr[i * 3 + 1] < -H / 2) {
-        arr[i * 3 + 1] = H / 2;
-        arr[i * 3] = (Math.random() - 0.5) * 1.0;
-      }
-    }
-    snowGeo.attributes.position.needsUpdate = true;
-
-    if (pendingStart) { foundAt = t; pendingStart = false; }
-    if (foundAt === null) return;
-    const local = t - foundAt;
-    if (!songOn) { songPlayer.acquire(); songOn = true; }
-    snow.material.opacity = 0.35 + 0.6 * Math.min(1, local / 1.5);
-    for (const p of penguins) {
-      const lt = local - p.phase;
-      if (lt < 0) {
-        p.sk.mesh.visible = false; p.sl.mesh.visible = false; p.shadow.visible = false;
-      } else {
-        updatePenguin(p, lt % LOOP);
-      }
-    }
-  };
+  return () => {};
 }
 
 // ---------- Scene 4: fox runs through the forest (targets 6 & 7, portrait) ----------
@@ -1933,7 +1887,7 @@ function buildFoxDanceScene(anchor) {
 async function startAR() {
   const mindarThree = new MindARThree({
     container: document.getElementById('ar-container'),
-    imageTargetSrc: './targets.mind',
+    imageTargetSrc: './targets.mind?v=18',
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
     maxTrack: 1,
   });
