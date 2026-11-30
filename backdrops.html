@@ -54,22 +54,27 @@ const startEl = document.getElementById('start');
 const hintEl = document.getElementById('hint');
 const errEl = document.getElementById('err');
 
-/* ------------- music: soft piano, We Wish You a Merry Christmas ------- */
+/* ----------------- music: soft piano, Silent Night ------------------- */
 let audioCtx = null, musicTimer = null, musicOn = false;
-const NOTE = { G4:392.00, A4:440.00, B4:493.88, C5:523.25, D5:587.33,
-               E5:659.25, F5:698.46, 'F#4':369.99 };
-// We Wish You a Merry Christmas (traditional, public domain), [note, beats]
-const PHRASE = [
-  ['G4',1],['C5',1],['C5',0.5],['D5',0.5],['C5',0.5],['B4',0.5],['A4',1],['A4',1],
-  ['D5',1],['D5',0.5],['E5',0.5],['D5',0.5],['C5',0.5],['B4',1],['G4',1],['G4',1],
-  ['E5',1],['E5',0.5],['F5',0.5],['E5',0.5],['D5',0.5],['C5',1],['A4',1],['F#4',1],['G4',2],['rest',1],
+const NOTE = { E4:329.63, G4:392.00, A4:440.00, B4:493.88, C5:523.25,
+               D5:587.33, F5:698.46 };
+// Silent Night (traditional, public domain) — slow and gentle,
+// [note, length in eighth notes]
+const MELODY = [
+  ['G4',3],['A4',1],['G4',2],['E4',6], ['G4',3],['A4',1],['G4',2],['E4',6],
+  ['D5',6],['D5',2],['B4',4], ['C5',6],['C5',2],['G4',4],
+  ['A4',6],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+  ['A4',6],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+  ['D5',6],['D5',2],['F5',3],['D5',1],['B4',2],['C5',6],['C5',2],['G4',4],
+  ['C5',3],['G4',1],['E4',2],['G4',3],['F5',1],['D5',2],['C5',8],['rest',4],
 ];
-const MELODY = [...PHRASE, ...PHRASE];
 let pianoBus = null;
 function getPianoBus() {
   if (pianoBus) return pianoBus;
-  const master = audioCtx.createGain(); master.gain.value = 0.9;
-  master.connect(audioCtx.destination);
+  const master = audioCtx.createGain(); master.gain.value = 0.5;
+  const lp = audioCtx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 2100;
+  master.connect(lp); lp.connect(audioCtx.destination);
   // a touch of room: short feedback delay, low in the mix
   const delay = audioCtx.createDelay(1); delay.delayTime.value = 0.27;
   const fb = audioCtx.createGain(); fb.gain.value = 0.22;
@@ -81,7 +86,7 @@ function getPianoBus() {
 function playNote(freq, t, dur) {
   // soft piano: strong fundamental, gentle 2nd/3rd partials, long decay
   const out = getPianoBus();
-  const partials = [[1, 0.20, 1.6], [2, 0.055, 0.8], [3, 0.018, 0.4], [4, 0.006, 0.2]];
+  const partials = [[1, 0.075, 1.9], [2, 0.020, 0.9], [3, 0.006, 0.45], [4, 0.002, 0.2]];
   for (const [mult, vol, dec] of partials) {
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'sine'; o.frequency.value = freq * mult;
@@ -95,7 +100,7 @@ function playNote(freq, t, dur) {
 }
 function scheduleLoop() {
   if (!musicOn) return;
-  const beat = 0.40; let t = audioCtx.currentTime + 0.06;
+  const beat = 0.34; let t = audioCtx.currentTime + 0.06;
   for (const [n, b] of MELODY) {
     if (n !== 'rest') playNote(NOTE[n], t, b * beat);
     t += b * beat;
@@ -154,7 +159,7 @@ async function init() {
     { x0: 0.040, x1: 0.335, y0: 0.007, y1: 0.670 },  // left tree
     { x0: 0.710, x1: 0.973, y0: 0.044, y1: 0.645 },  // right tree
   ];
-  const LIGHTS_PER_TREE = 170;
+  const LIGHTS_PER_TREE = 110;
   const lCount = LIGHTS_PER_TREE * TREES.length;
   const lPos = new Float32Array(lCount * 3);
   const lPhase = new Float32Array(lCount);
@@ -181,10 +186,13 @@ async function init() {
   // three layers per light, sharing one geometry: a big warm halo, a hot
   // bright core, and a sparkle star that flashes — bright and sparkly,
   // impossible to miss even on the white frosted trees
-  function lightsMaterial(tex, color, sizeBase, sizeTw, alphaBase, alphaTw, sharp) {
+  function lightsMaterial(tex, colExpr, sizeBase, sizeTw, alphaBase, alphaTw, sharp, drift, normal) {
     const twExpr = sharp
       ? 'pow(max(0.0, sin(uTime * 1.9 + vPh * 3.0)), 6.0)'
       : `(${alphaBase} + ${alphaTw} * vTw)`;
+    const driftExpr = drift
+      ? 'p.x += 0.020 * sin(uTime * 0.6 + aPhase * 1.7); p.y += 0.025 * cos(uTime * 0.45 + aPhase * 2.3);'
+      : '';
     return new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 }, uIntensity: { value: 0 },
@@ -197,8 +205,15 @@ async function init() {
         void main() {
           vTw = 0.5 + 0.5 * sin(uTime * 2.6 + aPhase);
           vPh = aPhase;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          float worldSize = aScale * (${sizeBase} + ${sizeTw} * vTw);
+          vec3 p = position;
+          ${driftExpr}
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          // MindAR scales the anchor group x1024 — a size written in
+          // picture units must be multiplied by the model's own scale
+          // (length of the modelView basis) or the points come out
+          // ~1000x too small. THIS was the invisible-lights bug.
+          float wScale = length(vec3(modelViewMatrix[0]));
+          float worldSize = aScale * (${sizeBase} + ${sizeTw} * vTw) * wScale;
           gl_PointSize = worldSize * uScaleH / -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
@@ -206,22 +221,46 @@ async function init() {
         uniform sampler2D uTex; uniform float uIntensity; uniform float uTime;
         varying float vTw; varying float vPh;
         void main() {
+          // colors CYCLE (gold, red, green, ice blue...) like real
+          // Christmas lights — nothing like the static warm dots already
+          // printed in the picture, so the magic is unmistakable
+          vec3 cyc = 0.5 + 0.5 * cos(6.28318 * (uTime * 0.08 + vPh * 0.37) + vec3(0.0, 2.1, 4.2));
           vec4 tx = texture2D(uTex, gl_PointCoord);
           float tw = ${twExpr};
-          gl_FragColor = vec4(vec3(${color}), tx.a * tw * uIntensity);
+          gl_FragColor = vec4(${colExpr}, tx.a * tw * uIntensity);
         }`,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      // NORMAL blending, not additive: on the white frosted trees additive
+      // light saturates to white and disappears — saturated color that
+      // replaces the pixel (like a real LED bulb in daylight) is what reads
+      transparent: true, blending: normal ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false });
   }
   const softDot = dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)');
-  const haloMat = lightsMaterial(softDot, '1.0, 0.58, 0.14', '0.105', '0.035', '0.34', '0.30', 0);
-  const coreMat = lightsMaterial(softDot, '1.0, 0.88, 0.58', '0.042', '0.018', '0.85', '0.15', 0);
-  const starMat = lightsMaterial(starTexture(), '1.0, 0.83, 0.45', '0.085', '0.045', '0', '0', 1);
-  const lightsMats = [haloMat, coreMat, starMat];
-  for (const m of lightsMats) anchor.group.add(new THREE.Points(lGeo, m));
-  // point size must scale with the real drawing buffer (phones have
-  // high-DPR screens — a fixed pixel size shrinks to invisibility there)
-  const dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-  for (const m of lightsMats) m.uniforms.uScaleH.value = dbSize.y * 0.5;
+  const haloMat = lightsMaterial(softDot, 'mix(cyc, vec3(1.0, 0.72, 0.35), 0.40)', '0.042', '0.014', '0.15', '0.12', 0, 0, 1);
+  const coreMat = lightsMaterial(softDot, 'cyc', '0.026', '0.010', '0.95', '0.05', 0, 0, 1);
+  const starMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.25)', '0.055', '0.025', '0', '0', 1, 0, 1);
+  // magic sparkles floating over the WHOLE scene, drifting slowly —
+  // movement and color the printed picture does not have
+  const SPK_N = 130;
+  const kPos = new Float32Array(SPK_N * 3), kPhase = new Float32Array(SPK_N), kScale = new Float32Array(SPK_N);
+  for (let i = 0; i < SPK_N; i++) {
+    kPos[i * 3] = (Math.random() - 0.5) * 0.98;
+    kPos[i * 3 + 1] = (Math.random() - 0.5) * H * 0.96;
+    kPos[i * 3 + 2] = 0.03 + Math.random() * 0.03;
+    kPhase[i] = Math.random() * Math.PI * 2;
+    kScale[i] = 0.7 + Math.random() * 0.8;
+  }
+  const kGeo = new THREE.BufferGeometry();
+  kGeo.setAttribute('position', new THREE.BufferAttribute(kPos, 3));
+  kGeo.setAttribute('aPhase', new THREE.BufferAttribute(kPhase, 1));
+  kGeo.setAttribute('aScale', new THREE.BufferAttribute(kScale, 1));
+  const sparkleMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.30)', '0.034', '0.016', '0', '0', 1, 1, 1);
+  const lightsMats = [haloMat, coreMat, starMat, sparkleMat];
+  for (const m of [haloMat, coreMat, starMat]) anchor.group.add(new THREE.Points(lGeo, m));
+  anchor.group.add(new THREE.Points(kGeo, sparkleMat));
+  // point size: uScaleH is set EVERY FRAME in the render loop from the
+  // live drawing buffer + the camera's real projection (MindAR resizes
+  // the renderer when it starts, so any size measured once at setup is
+  // wrong — that bug made the lights microscopic)
 
   // falling snow
   const SNOW_N = 900;
@@ -235,11 +274,12 @@ async function init() {
   const sGeo = new THREE.BufferGeometry();
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
   const snow = new THREE.Points(sGeo, new THREE.PointsMaterial({
-    map: dotTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-    color: 0xffffff, size: 0.02, transparent: true, opacity: 0.95,
+    map: dotTexture('rgba(185,205,235,1)', 'rgba(185,205,235,0)'),
+    color: 0xb9cdeb, size: 16, transparent: true, opacity: 0.85,
     depthWrite: false, sizeAttenuation: true }));
   anchor.group.add(snow);
 
+  window.__arScene = { renderer, scene, camera, anchor };
   let found = false, foundAt = -10;
   anchor.onTargetFound = () => {
     found = true; window.__arFound = true;
@@ -254,8 +294,15 @@ async function init() {
   };
 
   const clock = new THREE.Clock();
+  const dbVec = new THREE.Vector2();
   renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime();
+    // exact point-size factor for THIS frame: projectionMatrix[5] is
+    // the vertical focal factor; times half the drawing-buffer height
+    // gives pixels per world unit at depth 1
+    renderer.getDrawingBufferSize(dbVec);
+    const projFactor = camera.projectionMatrix.elements[5] * dbVec.y * 0.5;
+    for (const m of lightsMats) m.uniforms.uScaleH.value = projFactor;
     if (found) {
       for (let i = 0; i < SNOW_N; i++) {
         const d = sDat[i];
