@@ -235,12 +235,13 @@ async function init() {
       transparent: true, blending: normal ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false });
   }
   const softDot = dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)');
-  const haloMat = lightsMaterial(softDot, 'cyc', '0.036', '0.012', '0.16', '0.10', 0, 0, 1);
-  const coreMat = lightsMaterial(softDot, 'mix(cyc, vec3(1.0), 0.30)', '0.020', '0.007', '0.95', '0.05', 0, 0, 1);
-  const starMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.40)', '0.045', '0.020', '0', '0', 1, 0, 1);
-  // (no scene-wide sparkles — they read as confetti. The sparkle stars
-  // live only on the trees, in warm gold, flashing occasionally.)
-  const lightsMats = [haloMat, coreMat, starMat];
+  // NO round blobs (Flor hates the "light balls"). The lights ARE stars:
+  // bright four-point star sparkles on the trees — a layer of small stars
+  // twinkling steadily, and a layer of bigger stars that flare up and
+  // fade like starlight.
+  const starSmallMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.50)', '0.030', '0.012', '0.55', '0.45', 0, 0, 1);
+  const starBigMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.65)', '0.062', '0.030', '0', '0', 1, 0, 1);
+  const lightsMats = [starSmallMat, starBigMat];
   for (const m of lightsMats) anchor.group.add(new THREE.Points(lGeo, m));
   // point size: uScaleH is set EVERY FRAME in the render loop from the
   // live drawing buffer + the camera's real projection (MindAR resizes
