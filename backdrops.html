@@ -53,7 +53,7 @@ const startEl = document.getElementById('start');
 const hintEl = document.getElementById('hint');
 const errEl = document.getElementById('err');
 
-/* ---------------- music: music-box Jingle Bells (public domain) -------- */
+/* ---------------- music: soft piano Jingle Bells (public domain) ------ */
 let audioCtx = null, musicTimer = null, musicOn = false;
 const NOTE = { C:261.63, D:293.66, E:329.63, F:349.23, G:392.00, A:440.00, B:493.88 };
 // Jingle Bells chorus, [note, beats]
@@ -67,22 +67,37 @@ const MELODY = [
   ['F',1],['F',1],['F',1.5],['F',0.5], ['F',1],['E',1],['E',1],['E',0.5],['E',0.5],
   ['G',1],['G',1],['F',1],['D',1], ['C',4], ['rest',2],
 ];
+let pianoBus = null;
+function getPianoBus() {
+  if (pianoBus) return pianoBus;
+  const master = audioCtx.createGain(); master.gain.value = 0.9;
+  master.connect(audioCtx.destination);
+  // a touch of room: short feedback delay, low in the mix
+  const delay = audioCtx.createDelay(1); delay.delayTime.value = 0.27;
+  const fb = audioCtx.createGain(); fb.gain.value = 0.22;
+  const wet = audioCtx.createGain(); wet.gain.value = 0.16;
+  master.connect(delay); delay.connect(fb); fb.connect(delay);
+  delay.connect(wet); wet.connect(audioCtx.destination);
+  pianoBus = master; return master;
+}
 function playNote(freq, t, dur) {
-  const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
-  o1.type = 'sine'; o1.frequency.value = freq;
-  o2.type = 'sine'; o2.frequency.value = freq * 3; // music-box shimmer
-  const g2 = audioCtx.createGain(); g2.gain.value = 0.18;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.22, t + 0.015);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, 0.55));
-  o1.connect(g); o2.connect(g2); g2.connect(g);
-  g.connect(audioCtx.destination);
-  o1.start(t); o2.start(t); o1.stop(t + Math.max(dur, 0.6)); o2.stop(t + Math.max(dur, 0.6));
+  // soft piano: strong fundamental, gentle 2nd/3rd partials, long decay
+  const out = getPianoBus();
+  const partials = [[1, 0.20, 1.6], [2, 0.055, 0.8], [3, 0.018, 0.4], [4, 0.006, 0.2]];
+  for (const [mult, vol, dec] of partials) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq * mult;
+    const d = Math.max(dur * 1.4, dec);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out);
+    o.start(t); o.stop(t + d + 0.05);
+  }
 }
 function scheduleLoop() {
   if (!musicOn) return;
-  const beat = 0.42; let t = audioCtx.currentTime + 0.06;
+  const beat = 0.52; let t = audioCtx.currentTime + 0.06;
   for (const [n, b] of MELODY) {
     if (n !== 'rest') playNote(NOTE[n], t, b * beat);
     t += b * beat;
@@ -124,7 +139,7 @@ async function init() {
     { x0: 0.040, x1: 0.335, y0: 0.007, y1: 0.670 },  // left tree
     { x0: 0.710, x1: 0.973, y0: 0.044, y1: 0.645 },  // right tree
   ];
-  const LIGHTS_PER_TREE = 120;
+  const LIGHTS_PER_TREE = 170;
   const lCount = LIGHTS_PER_TREE * TREES.length;
   const lPos = new Float32Array(lCount * 3);
   const lPhase = new Float32Array(lCount);
@@ -151,16 +166,18 @@ async function init() {
   const lightsMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 }, uIntensity: { value: 0 },
+      uScaleH: { value: 400 },
       uTex: { value: dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)') },
     },
     vertexShader: `
       attribute float aPhase; attribute float aScale;
-      uniform float uTime;
+      uniform float uTime; uniform float uScaleH;
       varying float vTw;
       void main() {
         vTw = 0.55 + 0.45 * sin(uTime * 2.4 + aPhase);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = aScale * (44.0 + 18.0 * vTw) * (1.0 / -mv.z);
+        float worldSize = aScale * (0.036 + 0.020 * vTw);
+        gl_PointSize = worldSize * uScaleH / -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
@@ -168,11 +185,16 @@ async function init() {
       varying float vTw;
       void main() {
         vec4 tx = texture2D(uTex, gl_PointCoord);
-        gl_FragColor = vec4(vec3(1.0, 0.64, 0.20), tx.a * vTw * uIntensity);
+        float a = tx.a * (0.40 + 0.60 * vTw) * uIntensity;
+        gl_FragColor = vec4(vec3(1.0, 0.60, 0.15), a);
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const treeLights = new THREE.Points(lGeo, lightsMat);
   anchor.group.add(treeLights);
+  // point size must scale with the real drawing buffer (phones have
+  // high-DPR screens — a fixed pixel size shrinks to invisibility there)
+  const dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+  lightsMat.uniforms.uScaleH.value = dbSize.y * 0.5;
 
   // falling snow
   const SNOW_N = 900;
