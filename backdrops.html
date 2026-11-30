@@ -159,7 +159,7 @@ async function init() {
     { x0: 0.040, x1: 0.335, y0: 0.007, y1: 0.670 },  // left tree
     { x0: 0.710, x1: 0.973, y0: 0.044, y1: 0.645 },  // right tree
   ];
-  const LIGHTS_PER_TREE = 90;
+  const LIGHTS_PER_TREE = 80;
   const lCount = LIGHTS_PER_TREE * TREES.length;
   const lPos = new Float32Array(lCount * 3);
   const lPhase = new Float32Array(lCount);
@@ -169,14 +169,14 @@ async function init() {
     const cx = (tr.x0 + tr.x1) / 2, w = tr.x1 - tr.x0, h = tr.y1 - tr.y0;
     for (let i = 0; i < LIGHTS_PER_TREE; i++, li++) {
       const t = Math.pow(Math.random(), 0.8);            // 0 top → 1 bottom
-      const hw = (w / 2) * (0.12 + 0.88 * t) * 0.92;     // cone widens downward
+      const hw = (w / 2) * (0.12 + 0.88 * t) * 0.78;     // cone, well inside the silhouette
       const fx = cx + (Math.random() * 2 - 1) * hw;
       const fy = tr.y0 + t * h;
       lPos[li * 3] = fx - 0.5;
       lPos[li * 3 + 1] = (0.5 - fy) * H;
-      lPos[li * 3 + 2] = 0.015 + Math.random() * 0.01;
+      lPos[li * 3 + 2] = 0.004 + Math.random() * 0.004;  // hug the print — no floating/parallax drift
       lPhase[li] = Math.random() * Math.PI * 2;
-      lScale[li] = 0.7 + Math.random() * 0.8;
+      lScale[li] = 0.6 + Math.random() * 0.5;
     }
   }
   const lGeo = new THREE.BufferGeometry();
@@ -239,8 +239,8 @@ async function init() {
   // bright four-point star sparkles on the trees — a layer of small stars
   // twinkling steadily, and a layer of bigger stars that flare up and
   // fade like starlight.
-  const starSmallMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.50)', '0.030', '0.012', '0.55', '0.45', 0, 0, 1);
-  const starBigMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.65)', '0.062', '0.030', '0', '0', 1, 0, 1);
+  const starSmallMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.50)', '0.020', '0.007', '0.45', '0.35', 0, 0, 1);
+  const starBigMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.65)', '0.038', '0.016', '0', '0', 1, 0, 1);
   const lightsMats = [starSmallMat, starBigMat];
   for (const m of lightsMats) anchor.group.add(new THREE.Points(lGeo, m));
   // point size: uScaleH is set EVERY FRAME in the render loop from the
