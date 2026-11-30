@@ -40,6 +40,7 @@
      photo taken in front of it — and watch the tree lights switch on,
      the snow fall, and the music play.</p>
   <button id="go">✨ Start the magic</button>
+  <p id="status" style="color:#9fd8b4"></p>
   <p id="err"></p>
 </div>
 <div id="hint">Point at the White Studio picture…</div>
@@ -126,7 +127,7 @@ function dotTexture(inner, outer) {
 async function init() {
   const mindarThree = new MindARThree({
     container: document.getElementById('app'),
-    imageTargetSrc: './targets-backdrop.mind',
+    imageTargetSrc: './targets-backdrop.mind?v=3',
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
   });
   const { renderer, scene, camera } = mindarThree;
@@ -217,7 +218,7 @@ async function init() {
   anchor.onTargetFound = () => {
     found = true; window.__arFound = true;
     foundAt = clock.getElapsedTime();
-    hintEl.textContent = '🎄 The tree lights are glowing! ❄️🎶';
+    hintEl.textContent = '✅ Found it! 🎄 The tree lights are glowing! ❄️🎶';
     startMusic();
   };
   anchor.onTargetLost = () => {
@@ -252,12 +253,15 @@ async function init() {
 }
 
 document.getElementById('go').addEventListener('click', async () => {
+  const statusEl = document.getElementById('status');
   try {
+    statusEl.textContent = 'Starting the camera…';
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     await audioCtx.resume();
+    await init();
     startEl.style.display = 'none';
     hintEl.style.display = 'block';
-    await init();
+    hintEl.textContent = 'Camera on — point at the whole White Studio picture…';
   } catch (e) {
     errEl.style.display = 'block';
     errEl.textContent = 'Something went wrong starting the camera: ' + (e && e.message || e);
