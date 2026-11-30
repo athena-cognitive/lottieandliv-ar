@@ -159,7 +159,7 @@ async function init() {
     { x0: 0.040, x1: 0.335, y0: 0.007, y1: 0.670 },  // left tree
     { x0: 0.710, x1: 0.973, y0: 0.044, y1: 0.645 },  // right tree
   ];
-  const LIGHTS_PER_TREE = 110;
+  const LIGHTS_PER_TREE = 90;
   const lCount = LIGHTS_PER_TREE * TREES.length;
   const lPos = new Float32Array(lCount * 3);
   const lPhase = new Float32Array(lCount);
@@ -203,7 +203,7 @@ async function init() {
         uniform float uTime; uniform float uScaleH;
         varying float vTw; varying float vPh;
         void main() {
-          vTw = 0.5 + 0.5 * sin(uTime * 2.6 + aPhase);
+          vTw = 0.5 + 0.5 * sin(uTime * 1.6 + aPhase);
           vPh = aPhase;
           vec3 p = position;
           ${driftExpr}
@@ -221,10 +221,10 @@ async function init() {
         uniform sampler2D uTex; uniform float uIntensity; uniform float uTime;
         varying float vTw; varying float vPh;
         void main() {
-          // colors CYCLE (gold, red, green, ice blue...) like real
-          // Christmas lights — nothing like the static warm dots already
-          // printed in the picture, so the magic is unmistakable
-          vec3 cyc = 0.5 + 0.5 * cos(6.28318 * (uTime * 0.08 + vPh * 0.37) + vec3(0.0, 2.1, 4.2));
+          // FANCY, not carnival: every light is a warm gold tone — deep
+          // amber to champagne — with its own fixed tint, twinkling
+          // gently. Elegant fairy lights, matching the white studio.
+          vec3 cyc = mix(vec3(1.0, 0.60, 0.16), vec3(1.0, 0.86, 0.56), fract(vPh * 0.731));
           vec4 tx = texture2D(uTex, gl_PointCoord);
           float tw = ${twExpr};
           gl_FragColor = vec4(${colExpr}, tx.a * tw * uIntensity);
@@ -235,28 +235,13 @@ async function init() {
       transparent: true, blending: normal ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false });
   }
   const softDot = dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)');
-  const haloMat = lightsMaterial(softDot, 'mix(cyc, vec3(1.0, 0.72, 0.35), 0.40)', '0.042', '0.014', '0.15', '0.12', 0, 0, 1);
-  const coreMat = lightsMaterial(softDot, 'cyc', '0.026', '0.010', '0.95', '0.05', 0, 0, 1);
-  const starMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.25)', '0.055', '0.025', '0', '0', 1, 0, 1);
-  // magic sparkles floating over the WHOLE scene, drifting slowly —
-  // movement and color the printed picture does not have
-  const SPK_N = 130;
-  const kPos = new Float32Array(SPK_N * 3), kPhase = new Float32Array(SPK_N), kScale = new Float32Array(SPK_N);
-  for (let i = 0; i < SPK_N; i++) {
-    kPos[i * 3] = (Math.random() - 0.5) * 0.98;
-    kPos[i * 3 + 1] = (Math.random() - 0.5) * H * 0.96;
-    kPos[i * 3 + 2] = 0.03 + Math.random() * 0.03;
-    kPhase[i] = Math.random() * Math.PI * 2;
-    kScale[i] = 0.7 + Math.random() * 0.8;
-  }
-  const kGeo = new THREE.BufferGeometry();
-  kGeo.setAttribute('position', new THREE.BufferAttribute(kPos, 3));
-  kGeo.setAttribute('aPhase', new THREE.BufferAttribute(kPhase, 1));
-  kGeo.setAttribute('aScale', new THREE.BufferAttribute(kScale, 1));
-  const sparkleMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.30)', '0.034', '0.016', '0', '0', 1, 1, 1);
-  const lightsMats = [haloMat, coreMat, starMat, sparkleMat];
-  for (const m of [haloMat, coreMat, starMat]) anchor.group.add(new THREE.Points(lGeo, m));
-  anchor.group.add(new THREE.Points(kGeo, sparkleMat));
+  const haloMat = lightsMaterial(softDot, 'cyc', '0.036', '0.012', '0.16', '0.10', 0, 0, 1);
+  const coreMat = lightsMaterial(softDot, 'mix(cyc, vec3(1.0), 0.30)', '0.020', '0.007', '0.95', '0.05', 0, 0, 1);
+  const starMat = lightsMaterial(starTexture(), 'mix(cyc, vec3(1.0), 0.40)', '0.045', '0.020', '0', '0', 1, 0, 1);
+  // (no scene-wide sparkles — they read as confetti. The sparkle stars
+  // live only on the trees, in warm gold, flashing occasionally.)
+  const lightsMats = [haloMat, coreMat, starMat];
+  for (const m of lightsMats) anchor.group.add(new THREE.Points(lGeo, m));
   // point size: uScaleH is set EVERY FRAME in the render loop from the
   // live drawing buffer + the camera's real projection (MindAR resizes
   // the renderer when it starts, so any size measured once at setup is
@@ -275,7 +260,7 @@ async function init() {
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
   const snow = new THREE.Points(sGeo, new THREE.PointsMaterial({
     map: dotTexture('rgba(185,205,235,1)', 'rgba(185,205,235,0)'),
-    color: 0xb9cdeb, size: 16, transparent: true, opacity: 0.85,
+    color: 0xb9cdeb, size: 13, transparent: true, opacity: 0.8,
     depthWrite: false, sizeAttenuation: true }));
   anchor.group.add(snow);
 
