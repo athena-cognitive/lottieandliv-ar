@@ -1,0 +1,101 @@
+# LottieAndLiv × Anthropic × MindAR — Architecture
+
+**Status:** v1 design, approved by Flor Nov 29, 2026. Build starts with Phase A + B (stored script).
+Phase C is optional and later. No AR scene changes are part of this document — scenes are
+designed one by one, with Flor's approval, before anything is built (standing rule).
+
+![Architecture diagram](anthropic-ar-architecture.png)
+
+## Idea in one paragraph
+Today every card plays the same pre-built greeting and AR scene. With the Anthropic API, the
+card's character speaks a script written for one specific recipient — generated **once**, when
+the buyer personalizes the card, approved by the buyer, stored, and then played instantly at
+scan time. MindAR does not change: it is the stage (image recognition + anchoring). Claude is
+the writer. The lottie-links server is the bridge and the only place the API key lives.
+
+## Components
+| Component | Where it lives | Job |
+|---|---|---|
+| Setup page | Etsy personalization flow → setup form | Collects recipient first name, age, language (FR/EN/ES/ZH), 1–2 details, card design |
+| lottie-links server | Flask, Cloud Run (existing) | Holds Anthropic API key (Secret Manager); calls Claude; stores/returns scripts; serves audio |
+| Anthropic API | Anthropic | Haiku for standard cards, Sonnet for premium; returns structured script JSON |
+| Voice pipeline | Existing TTS flow | Turns the approved script line into MP3 audio |
+| Firestore | Existing lottie-links store | One document per card code: script, language, audio URL, design, status (draft/approved/live) |
+| AR page | This repo, GitHub Pages | MindAR recognition (targets.mind, 16 targets); fetches script by card code; plays scene |
+| Printed card | Physical / print-at-home | Picture IS the code (hidden picture-QR + AR target); both versions (with/without code) work |
+
+## The script contract (what Claude returns)
+Claude never controls the scene directly. It returns JSON choosing from animations and
+effects that already exist and are approved for that design:
+
+```json
+{
+  "language": "fr",
+  "line": "Bonjour Charlotte ! Je t'ai vue patiner comme une étoile !",
+  "animation": "jump",
+  "effect": "snow",
+  "bubble": "Bonjour Charlotte ! ⭐"
+}
+```
+
+- `animation` ∈ the design's approved animation list (e.g. reindeer: `run`, `jump`, `dance`)
+- `effect` ∈ approved effects (e.g. `snow`, `sparkles`, `none`)
+- The scene code validates the JSON; anything unknown falls back to the standard scene.
+
+## Flows
+### Phase A — setup (once per card)
+1. Buyer submits personalization → server builds a prompt: character + design, recipient
+   name/age/language/details, age-appropriate and warm tone, output = script contract only.
+2. Server calls Claude (Haiku standard / Sonnet premium) → script JSON → draft stored.
+3. Script line → voice pipeline → MP3 stored.
+4. Buyer previews and approves the text (human-in-the-loop, same as today's personalized
+   listings). Only approved scripts go live.
+
+### Phase B — recipient (every scan, no live AI in v1)
+1. Phone opens the AR page; MindAR recognizes the card (targetFound).
+2. Page fetches `GET /api/card-script/<code>` from lottie-links.
+3. Scene plays as today — same character, same approved scene — with the personalized line
+   as audio + speech bubble, animation and effect in sync with the action.
+4. Fallback: any failure (offline, no script, invalid JSON) → existing standard scene and
+   greeting. A card must never be broken by this feature.
+
+### Phase C — live interaction (v2, optional, later)
+Tap-to-answer exchanges via the server: page → server → Claude (in character, age-safe
+system prompt, limited turns, per-card cap) → line + animation command → scene performs it.
+
+## Security & privacy rules
+- API key ONLY in Secret Manager, called ONLY from the server. Never in this repo, never in a web page.
+- Store the minimum: recipient first name, age band, language, script. No photos of children are sent to the API.
+- Card codes stay unguessable (random codes for personalized cards, as today).
+- Claude output is treated as untrusted: validate against the contract before storing/playing.
+- Rate-limit and cap generation per order; generation happens once, not per scan.
+
+## Cost shape
+One short Haiku generation + one TTS pass per card, at setup. Scans are free (stored script).
+Sonnet is reserved for the premium personalized tier. Set a monthly API spend cap before launch.
+
+## Build order (starting now)
+1. **This document + diagram** — done, in this repo (`docs/`).
+2. Server: `POST /api/generate-script` + `GET /api/card-script/<code>` in lottie-links,
+   with a mock mode (no key needed) so the AR side can be built against fake scripts.
+3. AR page: fetch-and-play for ONE design first (reindeer), behind a test code — existing
+   scenes untouched for all other codes.
+4. Flor tests on her real phone; only then the setup page and the first Etsy listing.
+
+## Editable source
+- Diagram: `docs/anthropic-ar-architecture.png`, generated by `docs/generate_diagram.py`
+- Mermaid version:
+
+```mermaid
+flowchart LR
+  A[Buyer personalizes] --> B[lottie-links server<br/>Cloud Run · API key in Secret Manager]
+  B --> C[Anthropic API<br/>Haiku / Sonnet]
+  C -->|script JSON| B
+  B --> D[(Firestore<br/>script + audio per card code)]
+  B --> E[Voice pipeline → MP3]
+  E --> D
+  F[Printed card] --> G[Phone AR page<br/>MindAR recognizes card]
+  G -->|fetch by code| D
+  G --> H[AR scene plays<br/>line + animation + effect]
+  H -.->|any failure| I[Fallback: standard scene]
+```
