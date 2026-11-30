@@ -54,20 +54,17 @@ const startEl = document.getElementById('start');
 const hintEl = document.getElementById('hint');
 const errEl = document.getElementById('err');
 
-/* ---------------- music: soft piano Jingle Bells (public domain) ------ */
+/* ------------- music: soft piano, We Wish You a Merry Christmas ------- */
 let audioCtx = null, musicTimer = null, musicOn = false;
-const NOTE = { C:261.63, D:293.66, E:329.63, F:349.23, G:392.00, A:440.00, B:493.88 };
-// Jingle Bells chorus, [note, beats]
-const MELODY = [
-  ['E',1],['E',1],['E',2], ['E',1],['E',1],['E',2],
-  ['E',1],['G',1],['C',1.5],['D',0.5],['E',4],
-  ['F',1],['F',1],['F',1.5],['F',0.5], ['F',1],['E',1],['E',1],['E',0.5],['E',0.5],
-  ['E',1],['D',1],['D',1],['E',1], ['D',2],['G',2],
-  ['E',1],['E',1],['E',2], ['E',1],['E',1],['E',2],
-  ['E',1],['G',1],['C',1.5],['D',0.5],['E',4],
-  ['F',1],['F',1],['F',1.5],['F',0.5], ['F',1],['E',1],['E',1],['E',0.5],['E',0.5],
-  ['G',1],['G',1],['F',1],['D',1], ['C',4], ['rest',2],
+const NOTE = { G4:392.00, A4:440.00, B4:493.88, C5:523.25, D5:587.33,
+               E5:659.25, F5:698.46, 'F#4':369.99 };
+// We Wish You a Merry Christmas (traditional, public domain), [note, beats]
+const PHRASE = [
+  ['G4',1],['C5',1],['C5',0.5],['D5',0.5],['C5',0.5],['B4',0.5],['A4',1],['A4',1],
+  ['D5',1],['D5',0.5],['E5',0.5],['D5',0.5],['C5',0.5],['B4',1],['G4',1],['G4',1],
+  ['E5',1],['E5',0.5],['F5',0.5],['E5',0.5],['D5',0.5],['C5',1],['A4',1],['F#4',1],['G4',2],['rest',1],
 ];
+const MELODY = [...PHRASE, ...PHRASE];
 let pianoBus = null;
 function getPianoBus() {
   if (pianoBus) return pianoBus;
@@ -98,7 +95,7 @@ function playNote(freq, t, dur) {
 }
 function scheduleLoop() {
   if (!musicOn) return;
-  const beat = 0.52; let t = audioCtx.currentTime + 0.06;
+  const beat = 0.40; let t = audioCtx.currentTime + 0.06;
   for (const [n, b] of MELODY) {
     if (n !== 'rest') playNote(NOTE[n], t, b * beat);
     t += b * beat;
@@ -121,6 +118,23 @@ function dotTexture(inner, outer) {
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 30);
   g.addColorStop(0, inner); g.addColorStop(1, outer);
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function starTexture() {
+  // four-point sparkle star with a soft round heart
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,240,200,1)');
+  g.addColorStop(0.25, 'rgba(255,215,130,0.55)');
+  g.addColorStop(1, 'rgba(255,190,80,0)');
+  x.fillStyle = g;
+  x.beginPath();
+  x.moveTo(64, 2); x.quadraticCurveTo(70, 58, 126, 64);
+  x.quadraticCurveTo(70, 70, 64, 126); x.quadraticCurveTo(58, 70, 2, 64);
+  x.quadraticCurveTo(58, 58, 64, 2); x.fill();
+  x.fillStyle = 'rgba(255,250,230,0.9)';
+  x.beginPath(); x.arc(64, 64, 10, 0, Math.PI * 2); x.fill();
   return new THREE.CanvasTexture(c);
 }
 
@@ -164,38 +178,50 @@ async function init() {
   lGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
   lGeo.setAttribute('aPhase', new THREE.BufferAttribute(lPhase, 1));
   lGeo.setAttribute('aScale', new THREE.BufferAttribute(lScale, 1));
-  const lightsMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uIntensity: { value: 0 },
-      uScaleH: { value: 400 },
-      uTex: { value: dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)') },
-    },
-    vertexShader: `
-      attribute float aPhase; attribute float aScale;
-      uniform float uTime; uniform float uScaleH;
-      varying float vTw;
-      void main() {
-        vTw = 0.55 + 0.45 * sin(uTime * 2.4 + aPhase);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        float worldSize = aScale * (0.046 + 0.024 * vTw);
-        gl_PointSize = worldSize * uScaleH / -mv.z;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `
-      uniform sampler2D uTex; uniform float uIntensity;
-      varying float vTw;
-      void main() {
-        vec4 tx = texture2D(uTex, gl_PointCoord);
-        float a = tx.a * (0.55 + 0.45 * vTw) * uIntensity;
-        gl_FragColor = vec4(vec3(1.0, 0.60, 0.15), a);
-      }`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  const treeLights = new THREE.Points(lGeo, lightsMat);
-  anchor.group.add(treeLights);
+  // three layers per light, sharing one geometry: a big warm halo, a hot
+  // bright core, and a sparkle star that flashes — bright and sparkly,
+  // impossible to miss even on the white frosted trees
+  function lightsMaterial(tex, color, sizeBase, sizeTw, alphaBase, alphaTw, sharp) {
+    const twExpr = sharp
+      ? 'pow(max(0.0, sin(uTime * 1.9 + vPh * 3.0)), 6.0)'
+      : `(${alphaBase} + ${alphaTw} * vTw)`;
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uIntensity: { value: 0 },
+        uScaleH: { value: 400 }, uTex: { value: tex },
+      },
+      vertexShader: `
+        attribute float aPhase; attribute float aScale;
+        uniform float uTime; uniform float uScaleH;
+        varying float vTw; varying float vPh;
+        void main() {
+          vTw = 0.5 + 0.5 * sin(uTime * 2.6 + aPhase);
+          vPh = aPhase;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float worldSize = aScale * (${sizeBase} + ${sizeTw} * vTw);
+          gl_PointSize = worldSize * uScaleH / -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D uTex; uniform float uIntensity; uniform float uTime;
+        varying float vTw; varying float vPh;
+        void main() {
+          vec4 tx = texture2D(uTex, gl_PointCoord);
+          float tw = ${twExpr};
+          gl_FragColor = vec4(vec3(${color}), tx.a * tw * uIntensity);
+        }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  }
+  const softDot = dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)');
+  const haloMat = lightsMaterial(softDot, '1.0, 0.58, 0.14', '0.105', '0.035', '0.34', '0.30', 0);
+  const coreMat = lightsMaterial(softDot, '1.0, 0.88, 0.58', '0.042', '0.018', '0.85', '0.15', 0);
+  const starMat = lightsMaterial(starTexture(), '1.0, 0.83, 0.45', '0.085', '0.045', '0', '0', 1);
+  const lightsMats = [haloMat, coreMat, starMat];
+  for (const m of lightsMats) anchor.group.add(new THREE.Points(lGeo, m));
   // point size must scale with the real drawing buffer (phones have
   // high-DPR screens — a fixed pixel size shrinks to invisibility there)
   const dbSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-  lightsMat.uniforms.uScaleH.value = dbSize.y * 0.5;
+  for (const m of lightsMats) m.uniforms.uScaleH.value = dbSize.y * 0.5;
 
   // falling snow
   const SNOW_N = 900;
@@ -240,11 +266,13 @@ async function init() {
         sPos[i * 3 + 2] = d.z;
       }
       sGeo.attributes.position.needsUpdate = true;
-      lightsMat.uniforms.uTime.value = t;
-      // lights are ON the instant the picture is found — no fade-in
-      lightsMat.uniforms.uIntensity.value = 1;
+      for (const m of lightsMats) {
+        m.uniforms.uTime.value = t;
+        // lights are ON the instant the picture is found — no fade-in
+        m.uniforms.uIntensity.value = 1;
+      }
     } else {
-      lightsMat.uniforms.uIntensity.value = 0;
+      for (const m of lightsMats) m.uniforms.uIntensity.value = 0;
     }
     renderer.render(scene, camera);
   });
