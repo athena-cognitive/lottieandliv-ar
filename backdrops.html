@@ -37,7 +37,8 @@
   <div style="font-size:2.2em">🎄</div>
   <h1>Living Backdrops</h1>
   <p>Point your phone at the printed <b>White Studio</b> backdrop — or at a
-     photo taken in front of it — and watch it snow, glow, and play music.</p>
+     photo taken in front of it — and watch the tree lights switch on,
+     the snow fall, and the music play.</p>
   <button id="go">✨ Start the magic</button>
   <p id="err"></p>
 </div>
@@ -117,15 +118,61 @@ async function init() {
   const anchor = mindarThree.addAnchor(0);
   const H = 683 / 1024; // target height in target-width units
 
-  // soft warm glow over the whole picture, gently breathing
-  const glow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, H),
-    new THREE.MeshBasicMaterial({
-      map: dotTexture('rgba(255,205,110,0.85)', 'rgba(255,170,60,0)'),
-      transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending,
-      depthWrite: false }));
-  glow.position.z = 0.012;
-  anchor.group.add(glow);
+  // the Christmas trees' own lights switch on and twinkle — glow points
+  // anchored inside the two tree silhouettes of the White Studio scene
+  const TREES = [
+    { x0: 0.040, x1: 0.335, y0: 0.007, y1: 0.670 },  // left tree
+    { x0: 0.710, x1: 0.973, y0: 0.044, y1: 0.645 },  // right tree
+  ];
+  const LIGHTS_PER_TREE = 120;
+  const lCount = LIGHTS_PER_TREE * TREES.length;
+  const lPos = new Float32Array(lCount * 3);
+  const lPhase = new Float32Array(lCount);
+  const lScale = new Float32Array(lCount);
+  let li = 0;
+  for (const tr of TREES) {
+    const cx = (tr.x0 + tr.x1) / 2, w = tr.x1 - tr.x0, h = tr.y1 - tr.y0;
+    for (let i = 0; i < LIGHTS_PER_TREE; i++, li++) {
+      const t = Math.pow(Math.random(), 0.8);            // 0 top → 1 bottom
+      const hw = (w / 2) * (0.12 + 0.88 * t) * 0.92;     // cone widens downward
+      const fx = cx + (Math.random() * 2 - 1) * hw;
+      const fy = tr.y0 + t * h;
+      lPos[li * 3] = fx - 0.5;
+      lPos[li * 3 + 1] = (0.5 - fy) * H;
+      lPos[li * 3 + 2] = 0.015 + Math.random() * 0.01;
+      lPhase[li] = Math.random() * Math.PI * 2;
+      lScale[li] = 0.7 + Math.random() * 0.8;
+    }
+  }
+  const lGeo = new THREE.BufferGeometry();
+  lGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
+  lGeo.setAttribute('aPhase', new THREE.BufferAttribute(lPhase, 1));
+  lGeo.setAttribute('aScale', new THREE.BufferAttribute(lScale, 1));
+  const lightsMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 }, uIntensity: { value: 0 },
+      uTex: { value: dotTexture('rgba(255,225,160,1)', 'rgba(255,180,70,0)') },
+    },
+    vertexShader: `
+      attribute float aPhase; attribute float aScale;
+      uniform float uTime;
+      varying float vTw;
+      void main() {
+        vTw = 0.55 + 0.45 * sin(uTime * 2.4 + aPhase);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aScale * (44.0 + 18.0 * vTw) * (1.0 / -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform sampler2D uTex; uniform float uIntensity;
+      varying float vTw;
+      void main() {
+        vec4 tx = texture2D(uTex, gl_PointCoord);
+        gl_FragColor = vec4(vec3(1.0, 0.64, 0.20), tx.a * vTw * uIntensity);
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const treeLights = new THREE.Points(lGeo, lightsMat);
+  anchor.group.add(treeLights);
 
   // falling snow
   const SNOW_N = 900;
@@ -140,30 +187,15 @@ async function init() {
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
   const snow = new THREE.Points(sGeo, new THREE.PointsMaterial({
     map: dotTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
-    color: 0xffffff, size: 0.016, transparent: true, opacity: 0.95,
+    color: 0xffffff, size: 0.02, transparent: true, opacity: 0.95,
     depthWrite: false, sizeAttenuation: true }));
   anchor.group.add(snow);
 
-  // twinkling golden sparkles
-  const SP_N = 130;
-  const pPos = new Float32Array(SP_N * 3);
-  for (let i = 0; i < SP_N; i++) {
-    pPos[i * 3] = (Math.random() - 0.5) * 0.98;
-    pPos[i * 3 + 1] = (Math.random() - 0.5) * H * 0.98;
-    pPos[i * 3 + 2] = 0.02 + Math.random() * 0.10;
-  }
-  const pGeo = new THREE.BufferGeometry();
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-  const sparkles = new THREE.Points(pGeo, new THREE.PointsMaterial({
-    map: dotTexture('rgba(255,220,140,1)', 'rgba(255,190,80,0)'),
-    color: 0xffd98a, size: 0.022, transparent: true, opacity: 0.6,
-    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
-  anchor.group.add(sparkles);
-
-  let found = false;
+  let found = false, foundAt = -10;
   anchor.onTargetFound = () => {
     found = true; window.__arFound = true;
-    hintEl.textContent = '❄️ It’s snowing! 🎶';
+    foundAt = clock.getElapsedTime();
+    hintEl.textContent = '🎄 The tree lights are glowing! ❄️🎶';
     startMusic();
   };
   anchor.onTargetLost = () => {
@@ -185,8 +217,11 @@ async function init() {
         sPos[i * 3 + 2] = d.z;
       }
       sGeo.attributes.position.needsUpdate = true;
-      glow.material.opacity = 0.13 + 0.07 * (0.5 + 0.5 * Math.sin(t * 1.6));
-      sparkles.material.opacity = 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.3));
+      lightsMat.uniforms.uTime.value = t;
+      // lights switch on over ~1.2 s, then stay on, twinkling
+      lightsMat.uniforms.uIntensity.value = Math.min(1, Math.max(0, (t - foundAt) / 1.2));
+    } else {
+      lightsMat.uniforms.uIntensity.value = 0;
     }
     renderer.render(scene, camera);
   });
