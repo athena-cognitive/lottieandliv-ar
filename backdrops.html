@@ -176,7 +176,7 @@ async function init() {
       void main() {
         vTw = 0.55 + 0.45 * sin(uTime * 2.4 + aPhase);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        float worldSize = aScale * (0.036 + 0.020 * vTw);
+        float worldSize = aScale * (0.046 + 0.024 * vTw);
         gl_PointSize = worldSize * uScaleH / -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -185,7 +185,7 @@ async function init() {
       varying float vTw;
       void main() {
         vec4 tx = texture2D(uTex, gl_PointCoord);
-        float a = tx.a * (0.40 + 0.60 * vTw) * uIntensity;
+        float a = tx.a * (0.55 + 0.45 * vTw) * uIntensity;
         gl_FragColor = vec4(vec3(1.0, 0.60, 0.15), a);
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -240,8 +240,8 @@ async function init() {
       }
       sGeo.attributes.position.needsUpdate = true;
       lightsMat.uniforms.uTime.value = t;
-      // lights switch on over ~1.2 s, then stay on, twinkling
-      lightsMat.uniforms.uIntensity.value = Math.min(1, Math.max(0, (t - foundAt) / 1.2));
+      // lights are ON the instant the picture is found — no fade-in
+      lightsMat.uniforms.uIntensity.value = 1;
     } else {
       lightsMat.uniforms.uIntensity.value = 0;
     }
